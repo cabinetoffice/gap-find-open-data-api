@@ -2,8 +2,13 @@ package gov.cabinetoffice.api.controllers;
 
 import gov.cabinetoffice.api.dtos.submission.ApplicationListDTO;
 import gov.cabinetoffice.api.dtos.submission.CountResponseDTO;
+import gov.cabinetoffice.api.dtos.submission.SubmissionDetailDTO;
+import gov.cabinetoffice.api.dtos.submission.SubmissionUpdateListDTO;
+import gov.cabinetoffice.api.enums.SubmissionUpdateStatus;
 import gov.cabinetoffice.api.models.ErrorMessage;
 import gov.cabinetoffice.api.services.SubmissionsService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -20,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.security.Principal;
+import java.util.UUID;
 
 @Slf4j
 @RestController
@@ -29,6 +35,44 @@ import java.security.Principal;
 public class SubmissionsController {
 
 	private final SubmissionsService submissionsService;
+
+	@GetMapping("/updates")
+	@Operation(summary = "List submission events after a cursor",
+			description = "Returns the caller's submission events in event order. Store the returned cursor and send it as since on the next call.")
+	@ApiResponses(value = {
+			@ApiResponse(
+					responseCode = "200", description = "Updates retrieved successfully. The list is empty when there is nothing new.",
+					content = @Content(mediaType = "application/json",
+							schema = @Schema(implementation = SubmissionUpdateListDTO.class)
+					)
+			),
+			@ApiResponse(
+					responseCode = "400", description = "since, status or limit is not valid",
+					content = @Content(mediaType = "application/json",
+							schema = @Schema(implementation = ErrorMessage.class)
+					)
+			),
+			@ApiResponse(
+					responseCode = "403", description = "Invalid API key provided",
+					content = @Content(mediaType = "application/json",
+							schema = @Schema(implementation = ErrorMessage.class)
+					)
+			)
+	})
+	public ResponseEntity<SubmissionUpdateListDTO> getSubmissionUpdates(final Principal principal,
+			@Parameter(description = "Return only events after this cursor. Omit to start from the beginning.")
+			@RequestParam(name = "since", required = false) final Long since,
+			@Parameter(description = "Return only events with this status.")
+			@RequestParam(name = "status", required = false) final SubmissionUpdateStatus status,
+			@Parameter(description = "Maximum number of events to return, 1 to " + SubmissionsService.MAX_UPDATES_LIMIT + ". Defaults to 100.")
+			@RequestParam(name = "limit", required = false) final Integer limit) {
+		final int fundingOrganisationId = Integer.parseInt(principal.getName());
+		log.info("funding organisation: " + fundingOrganisationId + ", updates since: " + since + ", status: " + status + ", limit: " + limit);
+
+		final SubmissionUpdateListDTO response = this.submissionsService.getSubmissionUpdates(fundingOrganisationId, since, status, limit);
+
+		return ResponseEntity.ok().body(response);
+	}
 
 	@GetMapping("/{ggisReferenceNumber}")
 	@ApiResponses(value = {
@@ -64,6 +108,42 @@ public class SubmissionsController {
         }
 		log.debug("results of submissionsService.getSubmissionsByFundingOrgIdAndGgisReferenceNum");
 		log.debug(response.toString());
+
+		return ResponseEntity.ok().body(response);
+	}
+
+	@GetMapping("/by-id/{submissionId}")
+	@ApiResponses(value = {
+			@ApiResponse(
+					responseCode = "200", description = "Submission retrieved successfully.",
+					content = @Content(mediaType = "application/json",
+							schema = @Schema(implementation = SubmissionDetailDTO.class)
+					)
+			),
+			@ApiResponse(
+					responseCode = "400", description = "Submission id is not a valid UUID",
+					content = @Content(mediaType = "application/json",
+							schema = @Schema(implementation = ErrorMessage.class)
+					)
+			),
+			@ApiResponse(
+					responseCode = "403", description = "Invalid API key provided",
+					content = @Content(mediaType = "application/json",
+							schema = @Schema(implementation = ErrorMessage.class)
+					)
+			),
+			@ApiResponse(
+					responseCode = "404", description = "No submitted submission with this id for the funding organisation",
+					content = @Content(mediaType = "application/json",
+							schema = @Schema(implementation = ErrorMessage.class)
+					)
+			)
+	})
+	public ResponseEntity<SubmissionDetailDTO> getSubmissionById(@PathVariable @NotNull final UUID submissionId, final Principal principal) {
+		final int fundingOrganisationId = Integer.parseInt(principal.getName());
+		log.info("funding organisation: " + fundingOrganisationId + ", submission ID: " + submissionId);
+
+		final SubmissionDetailDTO response = this.submissionsService.getSubmissionByIdAndFundingOrgId(submissionId, fundingOrganisationId);
 
 		return ResponseEntity.ok().body(response);
 	}

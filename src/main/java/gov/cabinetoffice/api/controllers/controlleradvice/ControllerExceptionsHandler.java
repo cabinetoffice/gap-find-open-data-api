@@ -1,6 +1,7 @@
 package gov.cabinetoffice.api.controllers.controlleradvice;
 
 import gov.cabinetoffice.api.controllers.SubmissionsController;
+import gov.cabinetoffice.api.exceptions.InvalidQueryParameterException;
 import gov.cabinetoffice.api.exceptions.SubmissionNotFoundException;
 import gov.cabinetoffice.api.models.ErrorMessage;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -26,6 +27,12 @@ public class ControllerExceptionsHandler extends ResponseEntityExceptionHandler 
     protected ResponseEntity<Object> handleException(SubmissionNotFoundException ex, WebRequest request) {
         return handleExceptionInternal(ex, ErrorMessage.builder().message(ex.getMessage()).build(), new HttpHeaders(),
                 HttpStatus.NOT_FOUND, request);
+    }
+
+    @ExceptionHandler(value = {InvalidQueryParameterException.class})
+    protected ResponseEntity<Object> handleInvalidQueryParameter(InvalidQueryParameterException ex, WebRequest request) {
+        return handleExceptionInternal(ex, ErrorMessage.builder().message(ex.getMessage()).build(), new HttpHeaders(),
+                HttpStatus.BAD_REQUEST, request);
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
