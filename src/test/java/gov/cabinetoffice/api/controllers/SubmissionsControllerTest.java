@@ -3,6 +3,7 @@ package gov.cabinetoffice.api.controllers;
 import gov.cabinetoffice.api.dtos.submission.*;
 import gov.cabinetoffice.api.entities.SchemeEntity;
 import gov.cabinetoffice.api.enums.ResponseTypeEnum;
+import gov.cabinetoffice.api.enums.SubmissionUpdateStatus;
 import gov.cabinetoffice.api.exceptions.SubmissionNotFoundException;
 import gov.cabinetoffice.api.models.submission.SubmissionQuestion;
 import gov.cabinetoffice.api.models.submission.SubmissionQuestionValidation;
@@ -236,5 +237,26 @@ class SubmissionsControllerTest {
 		assertThatExceptionOfType(SubmissionNotFoundException.class)
 				.isThrownBy(() -> controllerUnderTest.getSubmissionById(submissionId, principal))
 				.withMessage("No submission found with id " + submissionId);
+	}
+
+	@Test
+	void getSubmissionUpdates_ReturnsServiceResponseForCallersFunder() {
+		final SubmissionUpdateListDTO updates = SubmissionUpdateListDTO.builder()
+				.cursor(48213)
+				.hasMore(false)
+				.updates(List.of(SubmissionUpdateDTO.builder().eventId(48213).submissionId(UUID.randomUUID()).build()))
+				.build();
+
+		when(principal.getName())
+				.thenReturn(String.valueOf(FUNDING_ORGANISATION_ID));
+
+		when(submissionService.getSubmissionUpdates(FUNDING_ORGANISATION_ID, 48190L, SubmissionUpdateStatus.SUBMITTED, 50))
+				.thenReturn(updates);
+
+		final ResponseEntity<SubmissionUpdateListDTO> methodResponse = controllerUnderTest.getSubmissionUpdates(principal, 48190L,
+				SubmissionUpdateStatus.SUBMITTED, 50);
+
+		assertThat(methodResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+		assertThat(methodResponse.getBody()).isEqualTo(updates);
 	}
 }

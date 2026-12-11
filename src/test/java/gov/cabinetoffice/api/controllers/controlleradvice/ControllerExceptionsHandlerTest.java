@@ -1,6 +1,7 @@
 package gov.cabinetoffice.api.controllers.controlleradvice;
 
 import gov.cabinetoffice.api.models.ErrorMessage;
+import gov.cabinetoffice.api.exceptions.InvalidQueryParameterException;
 import gov.cabinetoffice.api.exceptions.SubmissionNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -58,6 +59,17 @@ class ControllerExceptionsHandlerTest {
         assertThat(responseEntity.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(errorMessageFromResponse).isEqualTo("Invalid parameter type passed");
 
+    }
+
+    @Test
+    void testHandleException_InvalidQueryParameter() {
+        final ResponseEntity<Object> responseEntity = controllerExceptionsHandler
+                .handleInvalidQueryParameter(new InvalidQueryParameterException("limit must be between 1 and 500"), webRequest);
+
+        final String errorMessageFromResponse = ((ErrorMessage) Objects.requireNonNull(responseEntity.getBody()))
+                .getMessage();
+        assertThat(responseEntity.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(errorMessageFromResponse).isEqualTo("limit must be between 1 and 500");
     }
 
 }

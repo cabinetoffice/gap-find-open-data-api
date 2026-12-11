@@ -4,11 +4,19 @@ import gov.cabinetoffice.api.dtos.submission.ApplicationDTO;
 import gov.cabinetoffice.api.dtos.submission.ApplicationListDTO;
 import gov.cabinetoffice.api.dtos.submission.SubmissionDTO;
 import gov.cabinetoffice.api.dtos.submission.SubmissionDetailDTO;
+import gov.cabinetoffice.api.dtos.submission.SubmissionUpdateDTO;
+import gov.cabinetoffice.api.dtos.submission.SubmissionUpdateListDTO;
 import gov.cabinetoffice.api.entities.ApplicationFormEntity;
 import gov.cabinetoffice.api.entities.SchemeEntity;
 import gov.cabinetoffice.api.entities.Submission;
 import gov.cabinetoffice.api.enums.SubmissionStatus;
+import gov.cabinetoffice.api.enums.SubmissionUpdateStatus;
+import gov.cabinetoffice.api.enums.SubmissionUpdateType;
+import gov.cabinetoffice.api.exceptions.InvalidQueryParameterException;
 import gov.cabinetoffice.api.exceptions.SubmissionNotFoundException;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import java.util.stream.LongStream;
 import gov.cabinetoffice.api.mappers.SubmissionMapper;
 import gov.cabinetoffice.api.repositories.SubmissionJDBCRepository;
 import gov.cabinetoffice.api.repositories.SubmissionRepository;
@@ -187,5 +195,86 @@ class SubmissionsServiceTest {
 				.isThrownBy(() -> submissionsService.getSubmissionByIdAndFundingOrgId(submissionId, FUNDING_ORG_ID))
 				.withMessage("No submission found with id " + submissionId);
 		verifyNoInteractions(submissionMapper);
+	}
+
+	private static List<SubmissionUpdateDTO> updates(long firstEventId, int count) {
+		return LongStream.range(firstEventId, firstEventId + count)
+				.mapToObj(id -> SubmissionUpdateDTO.builder().eventId(id).submissionId(UUID.randomUUID()).build())
+				.toList();
+	}
+
+	@Test
+	void getSubmissionUpdates_DefaultsToStartOfStreamAndPageOf100() {
+		when(submissionJDBCRepository.getSubmissionUpdates(FUNDING_ORG_ID, 0L, List.of(SubmissionUpdateType.SUBMITTED), 101))
+				.thenReturn(updates(1, 3));
+
+		final SubmissionUpdateListDTO response = submissionsService.getSubmissionUpdates(FUNDING_ORG_ID, null, null, null);
+
+		assertThat(response.getUpdates()).hasSize(3);
+		assertThat(response.isHasMore()).isFalse();
+		assertThat(response.getCursor()).isEqualTo(3);
+	}
+
+	@Test
+	void getSubmissionUpdates_ReportsMoreAndStopsAtLimitWhenAnotherPageExists() {
+		when(submissionJDBCRepository.getSubmissionUpdates(FUNDING_ORG_ID, 40L, List.of(SubmissionUpdateType.SUBMITTED), 3))
+				.thenReturn(updates(41, 3));
+
+		final SubmissionUpdateListDTO response = submissionsService.getSubmissionUpdates(FUNDING_ORG_ID, 40L, null, 2);
+
+		assertThat(response.getUpdates()).extracting(SubmissionUpdateDTO::getEventId).containsExactly(41L, 42L);
+		assertThat(response.isHasMore()).isTrue();
+		assertThat(response.getCursor()).isEqualTo(42);
+	}
+
+	@Test
+	void getSubmissionUpdates_ExactlyFullLastPageReportsNoMore() {
+		when(submissionJDBCRepository.getSubmissionUpdates(FUNDING_ORG_ID, 40L, List.of(SubmissionUpdateType.SUBMITTED), 3))
+				.thenReturn(updates(41, 2));
+
+		final SubmissionUpdateListDTO response = submissionsService.getSubmissionUpdates(FUNDING_ORG_ID, 40L, null, 2);
+
+		assertThat(response.getUpdates()).hasSize(2);
+		assertThat(response.isHasMore()).isFalse();
+		assertThat(response.getCursor()).isEqualTo(42);
+	}
+
+	@Test
+	void getSubmissionUpdates_NothingNewKeepsTheCallersCursor() {
+		when(submissionJDBCRepository.getSubmissionUpdates(FUNDING_ORG_ID, 48190L, List.of(SubmissionUpdateType.SUBMITTED), 101))
+				.thenReturn(List.of());
+
+		final SubmissionUpdateListDTO response = submissionsService.getSubmissionUpdates(FUNDING_ORG_ID, 48190L, null, null);
+
+		assertThat(response.getUpdates()).isEmpty();
+		assertThat(response.isHasMore()).isFalse();
+		assertThat(response.getCursor()).isEqualTo(48190);
+	}
+
+	@Test
+	void getSubmissionUpdates_PassesStatusFilterToRepository() {
+		when(submissionJDBCRepository.getSubmissionUpdates(FUNDING_ORG_ID, 0L, List.of(SubmissionUpdateType.SUBMITTED), 101))
+				.thenReturn(List.of());
+
+		submissionsService.getSubmissionUpdates(FUNDING_ORG_ID, null, SubmissionUpdateStatus.SUBMITTED, null);
+
+		verify(submissionJDBCRepository).getSubmissionUpdates(FUNDING_ORG_ID, 0L, List.of(SubmissionUpdateType.SUBMITTED), 101);
+	}
+
+	@Test
+	void getSubmissionUpdates_RejectsNegativeSince() {
+		assertThatExceptionOfType(InvalidQueryParameterException.class)
+				.isThrownBy(() -> submissionsService.getSubmissionUpdates(FUNDING_ORG_ID, -1L, null, null))
+				.withMessage("since must be zero or more");
+		verifyNoInteractions(submissionJDBCRepository);
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = { 0, -5, SubmissionsService.MAX_UPDATES_LIMIT + 1 })
+	void getSubmissionUpdates_RejectsLimitOutOfRange(int limit) {
+		assertThatExceptionOfType(InvalidQueryParameterException.class)
+				.isThrownBy(() -> submissionsService.getSubmissionUpdates(FUNDING_ORG_ID, null, null, limit))
+				.withMessage("limit must be between 1 and " + SubmissionsService.MAX_UPDATES_LIMIT);
+		verifyNoInteractions(submissionJDBCRepository);
 	}
 }
